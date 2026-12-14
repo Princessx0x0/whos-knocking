@@ -1,0 +1,25 @@
+[Unit]
+Description=Guestbook API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Runs as its own powerless user, never as root.
+User=guestbook
+Group=guestbook
+# systemd reads this as root, then hands the values to the app.
+# So the file can stay root-only (chmod 600): the app user can't even read it.
+EnvironmentFile=/etc/guestbook/env
+ExecStart=/usr/bin/python3 /opt/guestbook/app.py
+Restart=on-failure
+
+# Sandboxing: the app can't gain privileges, write to the system, or see home folders.
+NoNewPrivileges=true
+ProtectSystem=strict
+# tmpfs (not "true"): home folders look empty instead of forbidden. With "true", the
+# Postgres driver gets "Permission denied" checking for a client certificate there.
+ProtectHome=tmpfs
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

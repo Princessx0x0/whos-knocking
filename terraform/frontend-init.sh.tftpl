@@ -1,0 +1,78 @@
+#!/bin/bash
+set -euo pipefail
+
+dnf install -y nginx
+
+# Don't advertise the nginx version to scanners.
+cat > /etc/nginx/conf.d/hardening.conf <<'NGINX'
+server_tokens off;
+NGINX
+
+# Plugs into the default server block: /api/ is forwarded to the private API server.
+cat > /etc/nginx/default.d/guestbook.conf <<NGINX
+location /api/ {
+    client_max_body_size 4k;
+    proxy_pass http://${api_ip}:8080;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 10s;
+}
+NGINX
+
+cat > /usr/share/nginx/html/index.html <<'HTML'
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Who's knocking? Guestbook</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }
+    input, textarea, button { font: inherit; width: 100%; margin: .25rem 0 .75rem; padding: .5rem; box-sizing: border-box; }
+    li { margin-bottom: .75rem; } small { color: #666; }
+  </style>
+</head>
+<body>
+  <h1>Who's knocking?</h1>
+  <p>A tiny guestbook. Leave a note.</p>
+  <form id="f">
+    <input id="name" maxlength="80" placeholder="Your name" required>
+    <textarea id="message" maxlength="500" placeholder="Your message" required></textarea>
+    <button>Sign the guestbook</button>
+  </form>
+  <ul id="entries"></ul>
+  <script>
+    async function load() {
+      const res = await fetch('/api/entries');
+      const list = document.getElementById('entries');
+      list.replaceChildren();
+      for (const e of await res.json()) {
+        const li = document.createElement('li');
+        const b = document.createElement('b');
+        const small = document.createElement('small');
+        // textContent, never innerHTML: a message can't inject code into the page (no XSS).
+        b.textContent = e.name;
+        small.textContent = ' ' + e.created_at;
+        li.append(b, small, document.createElement('br'), e.message);
+        list.append(li);
+      }
+    }
+    document.getElementById('f').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      await fetch('/api/entries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: document.getElementById('name').value,
+          message: document.getElementById('message').value
+        })
+      });
+      ev.target.reset();
+      load();
+    });
+    load();
+  </script>
+</body>
+</html>
+HTML
+
+systemctl enable --now nginx
